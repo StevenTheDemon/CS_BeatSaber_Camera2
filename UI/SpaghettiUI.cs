@@ -93,6 +93,7 @@ namespace Camera2.UI {
 	class SettingsView : BSMLResourceViewController, INotifyPropertyChanged {
 		public override string ResourceName => "Camera2.UI.Views.camSettings.bsml";
 
+		[UIComponent("typeInput")] DropDownListSetting typeInput = null;
 		[UIComponent("zOffsetSlider")] SliderSetting zOffsetSlider = null;
 		[UIComponent("xRotationSlider")] SliderSetting xRotationSlider = null;
 		[UIComponent("pivotingOffsetToggle")] ToggleSetting pivotingOffsetToggle = null;
@@ -138,7 +139,11 @@ namespace Camera2.UI {
 					cam.settings.targetPos = new UnityEngine.Vector3(0, 1.5f, 1f);
 				}
 				cam.settings.targetRot = UnityEngine.Vector3.zero;
+				NotifyPropertyChanged("xRotation");
 				cam.settings.type = value;
+				// Has to be closed before its tab is toggled, Unity doesn't allow moving it back while that happens
+				if(typeInput != null)
+					typeInput.Dropdown.Hide(false);
 				ToggleSettingVisibility();
 			}
 		}

@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace Camera2.Behaviours {
 
@@ -61,21 +62,23 @@ namespace Camera2.Behaviours {
 
 
 		internal void UpdateRenderTextureAndView() {
-			var w = (int)Math.Round(settings.viewRect.width * Screen.width * settings.renderScale);
-			var h = (int)Math.Round(settings.viewRect.height * Screen.height * settings.renderScale);
+			var w = Math.Max(1, (int)Math.Round(settings.viewRect.width * Screen.width * settings.renderScale));
+			var h = Math.Max(1, (int)Math.Round(settings.viewRect.height * Screen.height * settings.renderScale));
+			var aa = settings.antiAliasing >= 8 ? 8 : settings.antiAliasing >= 4 ? 4 : settings.antiAliasing >= 2 ? 2 : 1;
 
-			var sizeChanged = renderTexture == null || renderTexture.width != w || renderTexture.height != h || renderTexture.antiAliasing != settings.antiAliasing;
+			var sizeChanged = renderTexture == null || renderTexture.width != w || renderTexture.height != h || renderTexture.antiAliasing != aa;
 
 			if(sizeChanged) {
 				if(renderTexture != null)
 					renderTexture.Release();
 
-				renderTexture = new RenderTexture(w, h, 24) { //, RenderTextureFormat.ARGB32
+				renderTexture = new RenderTexture(w, h, 24) {
 					useMipMap = false,
-					antiAliasing = settings.antiAliasing,
+					antiAliasing = aa,
 					anisoLevel = 1,
 					useDynamicScale = false
 				};
+				renderTexture.Create();
 
 				UCamera.aspect = (float)w / (float)h;
 				UCamera.targetTexture = renderTexture;
@@ -102,12 +105,21 @@ namespace Camera2.Behaviours {
 		}
 
 		internal void UpdateDepthTextureActive() {
-			if(UCamera != null)
-				UCamera.depthTextureMode = HookSettingsManager.useDepthTexture || settings?.PostProcessing.forceDepthTexture == true ? DepthTextureMode.Depth : DepthTextureMode.None;
+			if(UCamera == null)
+				return;
+
+			var useDepth = HookSettingsManager.useDepthTexture || settings?.PostProcessing.forceDepthTexture == true;
+
+			UCamera.depthTextureMode = useDepth ? DepthTextureMode.Depth : DepthTextureMode.None;
+			// URP ignores depthTextureMode, it only renders a depth texture when asked to through its camera data
+			UCamera.GetUniversalAdditionalCameraData().requiresDepthTexture = useDepth;
 		}
 
 		static readonly HashSet<string> CameraBehavioursToDestroy = new HashSet<string>() { 
-			"AudioListener", "LIV", "MainCamera", "MeshCollider", "TrackedPoseDriver", "DepthTextureController"
+			"AudioListener", "LIV", "MainCamera", "MeshCollider", "TrackedPoseDriver", "DepthTextureController",
+			// SiraUtil's FPFC controller (added to the main camera when launched with fpfc). It requires TrackedPoseDriver,
+			// so it has to go too, and before it, or Unity refuses to remove the TrackedPoseDriver.
+			"CameraController"
 		};
 
 		public void Init(string name, CameraDesktopView presentor = null, bool loadConfig = false, bool rename = false) {
@@ -122,7 +134,11 @@ namespace Camera2.Behaviours {
 			this.name = name;
 			previewImage = presentor;
 
-			var camClone = Instantiate(SceneUtil.GetMainCameraButReally(), Vector3.zero, Quaternion.identity, transform);
+			// Cloning into an inactive parent so the components we strip below never get to Awake (MainCamera would initialize LIV)
+			var cloneHolder = new GameObject("Cam2_CloneHolder");
+			cloneHolder.SetActive(false);
+
+			var camClone = Instantiate(SceneUtil.GetMainCameraButReally(), Vector3.zero, Quaternion.identity, cloneHolder.transform);
 			camClone.name = "Cam";
 
 			UCamera = camClone.GetComponent<Camera>();
@@ -130,7 +146,15 @@ namespace Camera2.Behaviours {
 			UCamera.enabled = false;
 			UCamera.tag = "Untagged";
 			UCamera.clearFlags = CameraClearFlags.SolidColor;
+			UCamera.backgroundColor = new Color(UCamera.backgroundColor.r, UCamera.backgroundColor.g, UCamera.backgroundColor.b, 1f);
 			UCamera.stereoTargetEye = StereoTargetEyeMask.None;
+
+			// Same setup the game uses for its own desktop (Smooth) camera: A standalone, non-XR URP camera
+			var cameraData = UCamera.GetUniversalAdditionalCameraData();
+			cameraData.renderType = CameraRenderType.Base;
+			cameraData.allowXRRendering = false;
+			cameraData.cameraStack?.Clear();
+
 			UpdateDepthTextureActive();
 
 			transformchain = new TransformChain(transform, UCamera.transform);
@@ -140,8 +164,16 @@ namespace Camera2.Behaviours {
 			foreach(Transform child in camClone.transform)
 				Destroy(child.gameObject);
 
+			// TrackedPoseDriver last: components that require it must be removed first
+			foreach(var component in camClone.GetComponents<Behaviour>()) {
+				var typeName = component.GetType().Name;
+				if(typeName != "TrackedPoseDriver" && CameraBehavioursToDestroy.Contains(typeName)) DestroyImmediate(component);
+			}
 			foreach(var component in camClone.GetComponents<Behaviour>())
-				if(CameraBehavioursToDestroy.Contains(component.GetType().Name)) DestroyImmediate(component);
+				if(component.GetType().Name == "TrackedPoseDriver") DestroyImmediate(component);
+
+			camClone.transform.SetParent(transform, false);
+			Destroy(cloneHolder);
 
 
 			//Cloning post process stuff to make it controlable on a per camera basis

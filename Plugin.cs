@@ -4,6 +4,7 @@ using Camera2.Middlewares;
 using Camera2.Utils;
 using HarmonyLib;
 using IPA;
+using System;
 using System.Reflection;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -37,19 +38,33 @@ namespace Camera2 {
 		}
 
 		internal static void LoadShaders() {
-			void LoadNormalShaders(AssetBundle bundle) {
-				ShaderMat_LuminanceKey = new Material(bundle.LoadAsset<Shader>("luminancekey.shader"));
-				ShaderMat_Outline = new Material(bundle.LoadAsset<Shader>("texouline.shader"));
-				Shader_VolumetricBlit = bundle.LoadAsset<Shader>("volumetricblit.shader");
-				bundle.Unload(false);
-			}
+			try {
+				void LoadNormalShaders(AssetBundle bundle) {
+					if(bundle == null)
+						return;
+
+					var lumShader = bundle.LoadAsset<Shader>("luminancekey.shader");
+					if(lumShader != null)
+						ShaderMat_LuminanceKey = new Material(lumShader);
+
+					var outShader = bundle.LoadAsset<Shader>("texouline.shader");
+					if(outShader != null)
+						ShaderMat_Outline = new Material(outShader);
+
+					Shader_VolumetricBlit = bundle.LoadAsset<Shader>("volumetricblit.shader");
+					bundle.Unload(false);
+				}
 
 #if !DEV
-			using(var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Camera2.Shaders.camera2utils"))
-				LoadNormalShaders(AssetBundle.LoadFromStream(stream));
+				using(var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Camera2.Shaders.camera2utils"))
+					if(stream != null)
+						LoadNormalShaders(AssetBundle.LoadFromStream(stream));
 #else
-			LoadNormalShaders(AssetBundle.LoadFromFile(@"D:\Unity Shit\Projects\AssetBundlePacker\Assets\StreamingAssets\camera2utils"));
+				LoadNormalShaders(AssetBundle.LoadFromFile(@"D:\Unity Shit\Projects\AssetBundlePacker\Assets\StreamingAssets\camera2utils"));
 #endif
+			} catch(Exception ex) {
+				Log?.Warn($"Failed to load Camera2 helper shaders (continuing without them): {ex.Message}");
+			}
 		}
 
 		[OnStart]

@@ -11,7 +11,7 @@ namespace Camera2.HarmonyPatches {
 		static void Postfix(SmoothCameraController __instance) {
 			if(!isInited) {
 				if(CamManager.baseCullingMask == 0)
-					CamManager.baseCullingMask = Camera.main.cullingMask;
+					CamManager.baseCullingMask = Camera.main != null ? Camera.main.cullingMask : SceneUtil.GetMainCameraButReally().GetComponent<Camera>().cullingMask;
 
 				isInited = true;
 
